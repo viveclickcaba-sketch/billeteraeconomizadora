@@ -890,7 +890,7 @@
       </label>
       <label class="lbl" style="display:flex;align-items:center;gap:8px;font-weight:500;margin:-4px 0 12px;cursor:pointer">
         <input type="checkbox" id="genGroup" checked style="width:18px;height:18px;accent-color:var(--red)" />
-        Agrupar en una sola placa las promos del mismo beneficio (ej. ANSES en varios súper)
+        Agrupar: un comercio con varios bancos en una placa (ej. Mostaza) y un beneficio en varios comercios en otra (ej. ANSES)
       </label>
       <div class="star-note" id="starNote"></div>
       <div class="pick-list" id="pickList"></div>
@@ -1727,18 +1727,20 @@
     }
 
     // ----- Logos en las placas -----
-    // Se piden a través de Netlify (mismo dominio) para poder descargarlas como PNG.
+    // Se piden a través de wsrv.nl (servicio gratis de imágenes) para poder descargarlas como PNG,
+    // tanto en GitHub Pages como en Netlify.
     const LOGO_CACHE = new Map();
     function proxiedLogo(d) {
       const src = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${d}&size=128`;
-      return `/.netlify/images?url=${encodeURIComponent(src)}&w=128&h=128&fit=contain&fm=png`;
+      return `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=128&h=128&fit=contain&output=png`;
     }
     function loadLogo(d) {
       if (!d) return Promise.resolve(null);
       if (LOGO_CACHE.has(d)) return LOGO_CACHE.get(d);
       const pr = new Promise((resolve) => {
         const img = new Image();
-        const t = setTimeout(() => resolve(null), 5000);
+        img.crossOrigin = "anonymous";
+        const t = setTimeout(() => resolve(null), 6000);
         img.onload = () => { clearTimeout(t); resolve(img.naturalWidth > 2 ? img : null); };
         img.onerror = () => { clearTimeout(t); resolve(null); };
         img.src = proxiedLogo(d);
@@ -1924,6 +1926,73 @@
       return c;
     }
 
+    // Un comercio con varios medios de pago (ej.: Mostaza con BBVA, Galicia y MODO)
+    function drawStore(list, format) {
+      const [W, H] = SIZES[format];
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const ctx = c.getContext("2d");
+      background(ctx, W, H);
+      drawLogo(ctx, W, H, format);
+      const ev = sharedEvent(list);
+      eventBadge(ctx, W, format, ev);
+      const p0 = list[0], M = 90, maxW = W - M * 2, story = format === "story";
+      const top = story ? (ev ? 300 : 260) : (ev ? 120 : 80);
+      const bottom = story ? (useLink(format) ? H - 360 : H - 220) : H - 200;
+      const maxRows = story ? 6 : 4;
+      const shown = list.slice(0, maxRows), extra = list.length - shown.length;
+      const sameOff = list.every((x) => x.off === p0.off);
+      const sl = story ? 130 : 104, ps = story ? 190 : 150, rowH = story ? 104 : 86, rowGap = 12;
+      const headH = (story ? 40 : 34) + 30 + sl + 20 + (sameOff ? 0 : (story ? 44 : 36)) + ps * 0.9 + 30 + 50;
+      const listH = shown.length * (rowH + rowGap) + (extra ? 50 : 0);
+      const footH = 20 + (story ? 38 : 32) * 1.75;
+      let y = top + Math.max(10, (bottom - top - (headH + listH + footH)) / 2);
+      // Fecha
+      ctx.fillStyle = "#ff3b3b"; ctx.font = F(800, story ? 40 : 34);
+      y += story ? 40 : 34; ctx.fillText(dateLine(gen.date), M, y); y += 30;
+      // Comercio
+      logoBox(ctx, LOGOS.store.get(p0.id), M, y, sl, p0.comercio);
+      const nt = fitText(ctx, p0.comercio.toUpperCase(), 800, story ? 64 : 54, 32, maxW - sl - 24, 2);
+      ctx.fillStyle = "#ffffff"; ctx.textBaseline = "top";
+      const nTop = y + (sl - nt.lines.length * nt.size * 1.05) / 2;
+      nt.lines.forEach((l, i) => { ctx.font = F(800, nt.size); ctx.fillText(l, M + sl + 24, nTop + i * nt.size * 1.05); });
+      ctx.textBaseline = "alphabetic"; y += sl + 20;
+      // %
+      if (!sameOff) { ctx.fillStyle = "#ff3b3b"; ctx.font = F(800, story ? 44 : 36); y += story ? 44 : 36; ctx.fillText("HASTA", M, y); }
+      const best = Math.max(...list.map((x) => x.off));
+      const pct = `${best}% OFF`;
+      let pz = ps; ctx.font = F(800, pz);
+      while (ctx.measureText(pct).width > maxW && pz > 90) { pz -= 10; ctx.font = F(800, pz); }
+      y += pz * 0.86; ctx.fillStyle = "#ffffff"; ctx.fillText(pct, M - 6, y); y += 30;
+      ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.font = F(700, story ? 40 : 34);
+      y += 40; ctx.fillText(`con ${list.length} medios de pago:`, M, y); y += 22;
+      // Filas de bancos
+      const bsz = rowH - 30;
+      shown.forEach((q) => {
+        roundRect(ctx, M, y, maxW, rowH, 22); ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fill();
+        logoBox(ctx, LOGOS.bank.get(q.medioPago), M + 16, y + 15, bsz, q.medioPago);
+        const tx = M + 16 + bsz + 18;
+        ctx.textBaseline = "middle";
+        ctx.font = F(800, story ? 46 : 38);
+        const offTxt = `${q.off}%`, offW = ctx.measureText(offTxt).width;
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "right"; ctx.fillText(offTxt, M + maxW - 22, y + rowH / 2 + 2); ctx.textAlign = "left";
+        const tw = M + maxW - 22 - offW - 20 - tx;
+        const name = fitText(ctx, q.medioPago, 800, story ? 34 : 29, 20, tw, 1);
+        const sub = `${q.tope ? "Tope " + money(q.tope) : "Sin tope"}${q.hasta ? " · hasta " + shortDate(q.hasta) : ""}`;
+        const st = fitText(ctx, sub, 500, story ? 26 : 22, 16, tw, 1);
+        ctx.fillStyle = "#ffffff"; ctx.font = F(800, name.size); ctx.fillText(name.lines[0], tx, y + rowH / 2 - st.size * 0.62);
+        ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = F(500, st.size); ctx.fillText(st.lines[0], tx, y + rowH / 2 + name.size * 0.62);
+        ctx.textBaseline = "alphabetic";
+        y += rowH + rowGap;
+      });
+      if (extra) { ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.font = F(700, story ? 34 : 30); ctx.textAlign = "center"; ctx.fillText(`y ${extra} medio${extra === 1 ? "" : "s"} más`, W / 2, y + 30); ctx.textAlign = "left"; y += 50; }
+      y += 10;
+      const pillSize = story ? 38 : 32;
+      pill(ctx, M, y, `VÁLIDO EL ${dayName(gen.date).toUpperCase()} ${shortDate(gen.date)}`, pillSize, "rgba(255,255,255,0.16)", "#ffffff");
+      if (useLink(format)) linkSpace(ctx, W, H);
+      footNote(ctx, W, story ? H - 120 : H - 140);
+      return c;
+    }
+
     function drawSingle(p, format) {
       const [W, H] = SIZES[format];
       // Primero mide el alto del bloque para centrarlo
@@ -2081,8 +2150,18 @@
       if (!list.length) return;
       await fontsReady();
       $("genMsg").textContent = "Cargando logos…"; await preloadLogos(list); $("genMsg").textContent = "";
-      const groups = gen.group === false ? list.map((p) => [p]) : groupByBenefit(list);
-      showPreviews(groups.map((g, i) => g.length === 1
+      // Primero: comercios con varias promos van juntos. Después: el resto se agrupa por beneficio.
+      let items = [];
+      if (gen.group === false) items = list.map((p) => ({ kind: "one", g: [p] }));
+      else {
+        const byStore = groupByStore(list);
+        const singles = byStore.filter((g) => g.length === 1).map((g) => g[0]);
+        items = byStore.filter((g) => g.length > 1).map((g) => ({ kind: "store", g }))
+          .concat(groupByBenefit(singles).map((g) => ({ kind: g.length > 1 ? "benefit" : "one", g })));
+      }
+      showPreviews(items.map(({ kind, g }, i) => kind === "store"
+        ? { canvas: drawStore(g, gen.format), name: `vive-comercio-${gen.date}-${pad(i + 1)}-${slug(g[0].comercio)}-${gen.format}.png` }
+        : kind === "one"
         ? { canvas: drawSingle(g[0], gen.format), name: `vive-promo-${gen.date}-${pad(i + 1)}-${slug(g[0].comercio)}-${gen.format}.png` }
         : { canvas: drawGroup(g, gen.format), name: `vive-beneficio-${gen.date}-${pad(i + 1)}-${slug(g[0].medioPago)}-${gen.format}.png` }));
     });
